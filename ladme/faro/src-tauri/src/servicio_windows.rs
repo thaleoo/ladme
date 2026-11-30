@@ -18,9 +18,9 @@ use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
-use windows_sys::Win32::System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId};
+use windows_sys::Win32::System::Pipes::{GetNamedPipeClientSessionId, GetNamedPipeServerSessionId};
 use windows_sys::Win32::System::RemoteDesktop::{
-    ProcessIdToSessionId, WTSFreeMemory, WTSGetActiveConsoleSessionId, WTSQuerySessionInformationW, WTSQueryUserToken, WTSUserName,
+    WTSFreeMemory, WTSGetActiveConsoleSessionId, WTSQuerySessionInformationW, WTSQueryUserToken, WTSUserName,
     WTS_CURRENT_SERVER_HANDLE,
 };
 use windows_sys::Win32::System::Services::{
@@ -159,11 +159,6 @@ fn crear(primera: bool) -> std::io::Result<NamedPipeServer> {
     }
 }
 
-fn sesion_de(pid: u32) -> Option<u32> {
-    let mut sesion = 0u32;
-    (unsafe { ProcessIdToSessionId(pid, &mut sesion) } != 0).then_some(sesion)
-}
-
 pub async fn escuchar(atender: impl Fn(Box<dyn Flujo>, u32) + Send + 'static) -> std::io::Result<()> {
     // La primera instancia asegura que la tubería es del servicio (si otro programa la tomó, se reintenta).
     let mut servidor = loop {
@@ -181,19 +176,22 @@ pub async fn escuchar(atender: impl Fn(Box<dyn Flujo>, u32) + Send + 'static) ->
         if conectado.is_err() {
             continue;
         }
-        let mut pid = 0u32;
-        let ok = unsafe { GetNamedPipeClientProcessId(anterior.as_raw_handle() as HANDLE, &mut pid) } != 0;
-        let sesion = if ok { sesion_de(pid).unwrap_or(u32::MAX) } else { u32::MAX };
+        let mut sesion = u32::MAX;
+        if unsafe { GetNamedPipeClientSessionId(anterior.as_raw_handle() as HANDLE, &mut sesion) } == 0 {
+            sesion = u32::MAX;
+        }
         atender(Box::new(anterior), sesion);
     }
 }
 
 /// Del otro lado tiene que estar el servicio (sesión 0, donde ninguna cuenta abre programas): así nadie
 /// puede hacerse pasar por Faro para leer las claves que se escriben en la isla.
+/// (Se pregunta a la tubería, no al proceso: una cuenta sin administrador no puede consultar un proceso
+/// de SYSTEM, y por eso la 0.8.1 rechazaba al servicio verdadero.)
 fn es_el_servicio(h: HANDLE) -> bool {
-    let mut pid = 0u32;
-    let ok = unsafe { GetNamedPipeServerProcessId(h, &mut pid) } != 0;
-    ok && sesion_de(pid) == Some(0)
+    let mut sesion = u32::MAX;
+    let ok = unsafe { GetNamedPipeServerSessionId(h, &mut sesion) } != 0;
+    ok && sesion == 0
 }
 
 pub async fn conectar() -> std::io::Result<Box<dyn Flujo>> {
