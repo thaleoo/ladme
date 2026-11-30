@@ -35,7 +35,17 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 
 function Tiene-Token($ruta) {
-  (Test-Path $ruta) -and ((Get-Content $ruta -Raw) -match '"token"')
+  try { (Test-Path $ruta) -and ((Get-Content $ruta -Raw -ErrorAction Stop) -match '"token"') } catch { $false }
+}
+
+# La carpeta del vínculo: solo el sistema y los administradores (por defecto, ProgramData la leen todos).
+# Se cambia la carpeta y lo de adentro vuelve a heredar de ella. Si una instalación anterior (0.8.1–0.8.3)
+# dejó archivos que ni un administrador puede leer, primero se le devuelven a los administradores.
+function Proteger-Carpeta($ruta) {
+  cmd.exe /c "icacls `"$ruta`" /setowner *S-1-5-32-544 /T /C /Q >nul 2>&1"
+  cmd.exe /c "icacls `"$ruta`" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /Q >nul 2>&1"
+  if ($LASTEXITCODE -ne 0) { Write-Host "Aviso: no se pudieron ajustar los permisos de $ruta" -ForegroundColor Yellow }
+  cmd.exe /c "icacls `"$ruta\*`" /reset /T /C /Q >nul 2>&1"
 }
 
 # ------------------------------------------------------------------ solo para esta cuenta (sin administrador)
@@ -126,8 +136,7 @@ if (($ruta -split ";") -notcontains $dir) {
   [Environment]::SetEnvironmentVariable("Path", ($ruta.TrimEnd(";") + ";" + $dir), "Machine")
 }
 
-# Solo el sistema y los administradores leen el vínculo (por defecto, ProgramData lo leen todos).
-icacls $datos /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /T /Q | Out-Null
+Proteger-Carpeta $datos
 
 # Las cuentas del equipo (para trasladar el vínculo y limpiar lo de Faro por cuenta).
 $perfiles = Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList" |

@@ -119,14 +119,18 @@ pub fn detener() {
     std::process::exit(0);
 }
 
-/// Solo el sistema y los administradores leen la carpeta (por defecto, ProgramData la leen todos).
+/// Solo el sistema y los administradores leen la carpeta (por defecto, ProgramData la leen todos). Se
+/// cambia la carpeta y lo de adentro vuelve a heredar de ella (la 0.8.1–0.8.3 aplicaba los permisos
+/// archivo por archivo, y en algunos equipos los dejaba ilegibles hasta para un administrador).
 pub fn proteger_carpeta(carpeta: &Path) {
     use std::os::windows::process::CommandExt;
-    let _ = std::process::Command::new("icacls")
-        .arg(carpeta)
-        .args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/T", "/Q"])
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-        .status();
+    let icacls = |args: &[&std::ffi::OsStr]| {
+        let _ = std::process::Command::new("icacls").args(args).creation_flags(0x0800_0000).status(); // CREATE_NO_WINDOW
+    };
+    let os = |t: &'static str| std::ffi::OsStr::new(t);
+    icacls(&[carpeta.as_os_str(), os("/inheritance:r"), os("/grant:r"), os("*S-1-5-18:(OI)(CI)F"), os("*S-1-5-32-544:(OI)(CI)F"), os("/Q")]);
+    let dentro = carpeta.join("*");
+    icacls(&[dentro.as_os_str(), os("/reset"), os("/T"), os("/C"), os("/Q")]);
 }
 
 /// El programa de antes de la última actualización (renombrado mientras corría).

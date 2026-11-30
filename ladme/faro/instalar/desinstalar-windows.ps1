@@ -32,8 +32,17 @@ $nueva = (($ruta -split ";") | Where-Object { $_ -and $_ -ne $dir }) -join ";"
 if ($nueva -ne $ruta) { [Environment]::SetEnvironmentVariable("Path", $nueva, "Machine") }
 
 if ($Todo) {
-  Remove-Item $datos -Recurse -Force -ErrorAction SilentlyContinue
-  Write-Host "Faro quedó retirado de este equipo, con su vínculo." -ForegroundColor Green
+  if (Test-Path $datos) {
+    # (si una instalación anterior la dejó sin permisos, primero se le devuelven a los administradores)
+    cmd.exe /c "icacls `"$datos`" /setowner *S-1-5-32-544 /T /C /Q >nul 2>&1"
+    cmd.exe /c "icacls `"$datos`" /reset /T /C /Q >nul 2>&1"
+    Remove-Item $datos -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  if (Test-Path $datos) {
+    Write-Host "Faro quedó retirado, pero no se pudo borrar $datos (¿algún programa la tiene abierta?). Reinicie el equipo y vuelva a ejecutar esto con -Todo." -ForegroundColor Yellow
+  } else {
+    Write-Host "Faro quedó retirado de este equipo, con su vínculo." -ForegroundColor Green
+  }
 } else {
   Write-Host "Faro quedó retirado de este equipo. El vínculo se conserva en $datos" -ForegroundColor Green
   Write-Host "(para borrarlo también: desinstalar-windows.ps1 -Todo)."
