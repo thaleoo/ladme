@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { listarSolicitudes, resolverSolicitud } from '../../lib/api'
-import type { Solicitud } from '../../lib/types'
+import { tipoSolicitud, type Solicitud } from '../../lib/types'
 import { duracion, fecha, hace } from '../../lib/format'
-import { esAdmin, useAuth } from '../../context/AuthContext'
+import { esAdmin, esStaff, useAuth } from '../../context/AuthContext'
 import { Cargando, Empty } from '../../components/PageHeader'
 import Icon from '../../components/Icon'
 import Modal from '../../components/Modal'
@@ -11,10 +11,14 @@ import SolicitudesClase from './SolicitudesClase'
 
 const TONO: Record<Solicitud['estado'], string> = { pendiente: 'warn', aprobada: 'ok', rechazada: 'danger', retirada: 'gray' }
 
-/** Solicitudes de reserva larga: el administrador aprueba o rechaza. */
+/**
+ * Solicitudes de reserva larga y de equipo adicional. Las de equipo adicional las resuelve todo el
+ * personal; las de reserva larga (aunque también pidan otro equipo), solo la administración.
+ */
 export default function Solicitudes() {
   const { perfil } = useAuth()
   const admin = esAdmin(perfil)
+  const puedeResolver = (s: Solicitud) => (s.larga ? admin : esStaff(perfil))
   const toast = useToast()
   const [lista, setLista] = useState<Solicitud[]>([])
   const [cargando, setCargando] = useState(true)
@@ -62,12 +66,12 @@ export default function Solicitudes() {
     <>
       <SolicitudesClase />
       <div className="section-title">
-        <h2>Reservas largas</h2>
+        <h2>Reservas largas y equipos adicionales</h2>
       </div>
       {!admin && (
         <div className="alert info">
           <Icon nombre="info" />
-          <div className="alert__body">Puede consultar las solicitudes; solo un administrador las aprueba o rechaza.</div>
+          <div className="alert__body">Puede aprobar o rechazar las de equipo adicional; las de reserva larga solo las resuelve un administrador.</div>
         </div>
       )}
       {error && !dialogo && (
@@ -79,7 +83,7 @@ export default function Solicitudes() {
       {lista.length === 0 && (
         <div className="card">
           <Empty icono="check-circulo" titulo="Sin solicitudes">
-            Cuando alguien pida una reserva más larga de lo permitido aparecerá aquí.
+            Cuando alguien pida una reserva más larga de lo permitido u otro equipo además del que ya tiene, aparecerá aquí.
           </Empty>
         </div>
       )}
@@ -91,6 +95,7 @@ export default function Solicitudes() {
                 <div className="row tight">
                   <strong style={{ fontSize: 'var(--text-lg)' }}>{s.equipos?.codigo}</strong>
                   <span className={`badge ${TONO[s.estado]}`}>{s.estado}</span>
+                  <span className="badge outline">{tipoSolicitud(s)}</span>
                   <span className="badge outline num">{duracion(s.inicio, s.fin)}</span>
                 </div>
                 <p className="small" style={{ margin: '4px 0 0' }}>
@@ -113,7 +118,7 @@ export default function Solicitudes() {
                 <span className="muted">Respuesta:</span> {s.respuesta}
               </p>
             )}
-            {admin && s.estado === 'pendiente' && (
+            {puedeResolver(s) && s.estado === 'pendiente' && (
               <div className="row mt" style={{ gap: 'var(--s2)' }}>
                 <button className="btn ok sm" type="button" onClick={() => { setError(null); setRespuesta(''); setDialogo({ s, aprobar: true }) }}>
                   <Icon nombre="check" /> Aprobar
@@ -130,7 +135,7 @@ export default function Solicitudes() {
       <Modal
         abierto={!!dialogo}
         titulo={dialogo?.aprobar ? 'Aprobar la solicitud' : 'Rechazar la solicitud'}
-        descripcion={dialogo ? `${dialogo.s.equipos?.codigo} · ${dialogo.s.solicitante?.nombre} · ${duracion(dialogo.s.inicio, dialogo.s.fin)}` : undefined}
+        descripcion={dialogo ? `${tipoSolicitud(dialogo.s)} · ${dialogo.s.equipos?.codigo} · ${dialogo.s.solicitante?.nombre} · ${duracion(dialogo.s.inicio, dialogo.s.fin)}` : undefined}
         onCerrar={() => setDialogo(null)}
         pie={
           <>

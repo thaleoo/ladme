@@ -111,13 +111,13 @@ export default function ReservasAdmin() {
       [
         'Código', 'Equipo', 'Titular', 'Correo', 'Tipo de usuario', 'Programa', 'Matrícula', 'Actividad', 'Docente', 'Detalle',
         'Inicio', 'Fin', 'Horas', 'Estado', 'Llegada', 'Liberada', 'Extensiones', 'Desatendido', 'Compartida', 'Reserva larga',
-        'Clase', 'Migrada', 'Creada', 'Motivo de cancelación'
+        'Equipo adicional', 'Clase', 'Migrada', 'Creada', 'Motivo de cancelación'
       ],
       filtradas.map(({ r, est, t }) => [
         r.codigo_legible, r.equipos?.codigo, t.nombre, t.correo, r.tipo_usuario ?? '', r.programa, r.matricula, r.actividad, r.docente ?? '',
         r.detalle, fecha(r.inicio), fecha(r.fin), ((new Date(r.fin).getTime() - new Date(r.inicio).getTime()) / 3600000).toFixed(1),
         t.sinReclamar ? 'Migrada sin reclamar' : est, r.llegada_en ? fecha(r.llegada_en) : '', r.liberada_en ? fecha(r.liberada_en) : '',
-        r.extensiones, r.desatendido ? 'Sí' : 'No', r.compartida ? 'Sí' : 'No', r.excepcion ? 'Sí' : 'No', r.clase_id ? 'Sí' : 'No',
+        r.extensiones, r.desatendido ? 'Sí' : 'No', r.compartida ? 'Sí' : 'No', r.excepcion ? 'Sí' : 'No', r.adicional ? 'Sí' : 'No', r.clase_id ? 'Sí' : 'No',
         t.migrada ? 'Sí' : 'No', fecha(r.creado_en), r.estado === 'cancelada' ? r.motivo : ''
       ])
     )
@@ -226,6 +226,7 @@ export default function ReservasAdmin() {
                     {r.desatendido && <span className="badge gray">Desatendido</span>}
                     {r.compartida && <span className="badge info">Compartida</span>}
                     {r.excepcion && <span className="badge outline">Larga</span>}
+                    {r.adicional && <span className="badge outline">Adicional</span>}
                     {r.extensiones > 0 && <span className="badge outline">Extendida ×{r.extensiones}</span>}
                     {r.clase_id && <span className="badge outline">Clase</span>}
                     {t.migrada && (

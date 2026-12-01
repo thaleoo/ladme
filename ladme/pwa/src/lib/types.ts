@@ -82,6 +82,8 @@ export interface Reserva {
   programa: string | null
   matricula: string | null
   excepcion: boolean
+  /** Equipo adicional aprobado por el personal (0029). */
+  adicional?: boolean
   funciono: boolean | null
   creado_en: string
   equipos?: { codigo: string; nombre: string; ubicacion: string | null; foto_url?: string | null } | null
@@ -156,6 +158,10 @@ export interface Solicitud {
   docente?: string | null
   detalle: string | null
   justificacion: string
+  /** Supera la duración máxima: la resuelve la administración. */
+  larga: boolean
+  /** La persona ya tenía el máximo de reservas a la vez: la resuelve el personal. */
+  adicional: boolean
   estado: 'pendiente' | 'aprobada' | 'rechazada' | 'retirada'
   respuesta: string | null
   resuelto_en: string | null
@@ -348,6 +354,12 @@ export interface SolicitudSoftware {
 /** Foto del equipo, o la ilustración genérica de LADME si aún no tiene una. */
 export const FOTO_GENERICA = '/equipo.webp'
 export const fotoEquipo = (url?: string | null) => url || FOTO_GENERICA
+
+/** Qué pide una solicitud, en palabras: «Reserva larga», «Equipo adicional» o las dos. */
+export function tipoSolicitud(s: Pick<Solicitud, 'larga' | 'adicional'>): string {
+  if (s.larga && s.adicional) return 'Reserva larga y equipo adicional'
+  return s.adicional ? 'Equipo adicional' : 'Reserva larga'
+}
 
 /** Respuesta de reglamento_vigente(): la última versión y lo que esta persona ya aceptó. */
 export interface ReglamentoVigente {

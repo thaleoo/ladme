@@ -322,7 +322,7 @@ export default function ReservaDetalle() {
               <dl className="detalle-datos">
                 {d.solicitud_larga && (
                   <>
-                    <Dato t="Reserva larga" ancho>
+                    <Dato t={r.adicional ? (r.excepcion ? 'Reserva larga y equipo adicional' : 'Equipo adicional') : 'Reserva larga'} ancho>
                       <span className="detalle-texto">{d.solicitud_larga.justificacion}</span>
                       <span className="tiny muted">Pedida {fecha(d.solicitud_larga.creado_en)}</span>
                     </Dato>

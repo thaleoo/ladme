@@ -154,6 +154,12 @@ export default function Cuenta() {
             ¿Necesita más tiempo? Envíe una solicitud de reserva larga (hasta {Math.round(lim.excepcionMaxHoras / 24)}{' '}
             días) desde «Reservar»; la administración la revisa.
           </li>
+          {lim.reservasALaVez > 0 && (
+            <li>
+              {lim.reservasALaVez === 1 ? 'Una reserva a la vez' : `Hasta ${lim.reservasALaVez} reservas a la vez`}. ¿Necesita otro equipo al mismo
+              tiempo? Pídalo desde «Reservar»; el personal lo revisa.
+            </li>
+          )}
           <li>Registre su llegada dentro de los primeros {lim.toleranciaMin} minutos.</li>
           <li>Las cancelaciones no se borran: quedan en el historial con su motivo.</li>
         </ul>

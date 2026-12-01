@@ -4,7 +4,7 @@ import {
   cancelarReserva, extenderReserva, liberarReserva, misReservas, misSolicitudes, registrarLlegada, retirarSolicitud,
   valorarReserva
 } from '../lib/api'
-import { fotoEquipo, type Reserva, type Solicitud } from '../lib/types'
+import { fotoEquipo, tipoSolicitud, type Reserva, type Solicitud } from '../lib/types'
 import { useLimites } from '../lib/politicas'
 import ReporteFalla from '../components/ReporteFalla'
 import { guardarCache, leerCache } from '../lib/cacheLocal'
@@ -303,7 +303,7 @@ export default function MisReservas() {
         <p className="reserva-card__horario">{rangoCorto(r.inicio, r.fin)}</p>
 
         <p className="reserva-card__meta">
-          {[duracion(r.inicio, r.fin), r.actividad, r.desatendido && 'proceso desatendido', r.compartida && 'compartida', r.excepcion && 'reserva larga', r.extensiones > 0 && 'extendida']
+          {[duracion(r.inicio, r.fin), r.actividad, r.desatendido && 'proceso desatendido', r.compartida && 'compartida', r.excepcion && 'reserva larga', r.adicional && 'equipo adicional', r.extensiones > 0 && 'extendida']
             .filter(Boolean)
             .join(', ')}
         </p>
@@ -417,7 +417,7 @@ export default function MisReservas() {
 
       {pestana === 'vigentes' && solicitudes.some((x) => x.estado === 'pendiente' || x.estado === 'rechazada') && (
         <section className="card">
-          <h3 style={{ fontSize: 'var(--text-base)' }}>Solicitudes de reserva larga</h3>
+          <h3 style={{ fontSize: 'var(--text-base)' }}>Solicitudes</h3>
           <div className="stack" style={{ marginTop: 'var(--s3)' }}>
             {solicitudes
               .filter((x) => x.estado === 'pendiente' || x.estado === 'rechazada')
@@ -432,7 +432,7 @@ export default function MisReservas() {
                       </span>
                     </div>
                     <p className="tiny muted" style={{ margin: '2px 0 0' }}>
-                      {rango(x.inicio, x.fin)} · {duracion(x.inicio, x.fin)}
+                      {tipoSolicitud(x)} · {rango(x.inicio, x.fin)} · {duracion(x.inicio, x.fin)}
                     </p>
                     {x.respuesta && (
                       <p className="tiny" style={{ margin: '2px 0 0' }}>

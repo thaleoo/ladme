@@ -124,6 +124,8 @@ begin
   perform pg_temp.falla(format($q$select solicitar_excepcion('UNAL-07', %L, %L, 'Docencia', null, 'Necesito correr un modelo largo')$q$, t0, t0 + interval '10 hours'), 'no necesita solicitud');
   perform pg_temp.falla(format($q$select solicitar_excepcion('UNAL-07', %L, %L, 'Trabajo de grado', null, 'Entrenamiento de 12 días para la tesis')$q$, t0, t0 + interval '300 hours'), 'docente responsable');
   s := solicitar_excepcion('UNAL-07', t0, t0 + interval '300 hours', 'Trabajo de grado', null, 'Entrenamiento de 12 días para la tesis', 'Luis Pérez');
+  perform pg_temp.falla(format($q$select resolver_excepcion(%L, true)$q$, s.id), 'Solo el personal');
+  perform pg_temp.como('lab@unal.edu.co');
   perform pg_temp.falla(format($q$select resolver_excepcion(%L, true)$q$, s.id), 'Solo un administrador');
   perform pg_temp.como('admin@unal.edu.co');
   s := resolver_excepcion(s.id, true, 'Aprobado por el comité');
@@ -1391,4 +1393,95 @@ begin
   j := faro_estado(t, '{"servicio": true}') -> 'clave';
   perform pg_temp.ok(_faro_hash_clave(j ->> 'sal', v_clave, (j ->> 'iteraciones')::int) = j ->> 'hash'
                      and faro_panel() ->> 'clave_desactivada_en' is null, 'una clave nueva la vuelve a activar');
+end $$;
+
+-- 0029: solicitud de un equipo adicional; llegada con dos equipos a la vez.
+do $$
+declare r reservas; s solicitudes_excepcion; j jsonb; v_dani uuid; v_lab uuid; t02 text; t03 text; sec03 text;
+        e02 uuid; e03 uuid; v_vent bigint := floor(extract(epoch from now()) / 30)::bigint;
+        t0 timestamptz := date_trunc('hour', now()) + interval '30 hours';
+begin
+  update politicas set valor = '1' where clave = 'reservas_activas_max';
+  select id into e02 from equipos where codigo = 'UNAL-02';
+  select id into e03 from equipos where codigo = 'UNAL-03';
+  update reservas set estado = 'cancelada' where equipo_id in (e02, e03, (select id from equipos where codigo = 'UNAL-04')) and estado = 'activa';
+  insert into auth.users (email, raw_user_meta_data) values ('dani@unal.edu.co', '{"name": "Dani Gómez"}');
+  update perfiles set reglamento_aceptado_en = now(), reglamento_version = (select max(version) from reglamento_versiones),
+                      tipo_usuario = 'Estudiante', programa = 'Estadística', matricula = 'Primera matrícula'
+   where correo = 'dani@unal.edu.co' returning id into v_dani;
+  select id into v_lab from perfiles where correo = 'lab@unal.edu.co';
+
+  -- Sin reserva vigente no hace falta pedir nada.
+  perform pg_temp.como('dani@unal.edu.co');
+  perform pg_temp.falla(format($q$select solicitar_excepcion('UNAL-03', %L, %L, 'Docencia', null, 'Dos simulaciones en paralelo')$q$, t0, t0 + interval '2 hours'),
+                        'no necesita solicitud');
+  r := crear_reserva('UNAL-02', t0, t0 + interval '2 hours', 'Docencia');
+  perform pg_temp.falla(format($q$select solicitar_excepcion('UNAL-03', %L, %L, 'Docencia', null, 'corto')$q$, t0, t0 + interval '2 hours'), 'otro equipo');
+  s := solicitar_excepcion('UNAL-03', t0, t0 + interval '2 hours', 'Docencia', null, 'Dos simulaciones en paralelo');
+  perform pg_temp.ok(s.adicional and not s.larga and s.estado = 'pendiente', 'con una reserva vigente, la solicitud es de equipo adicional');
+  perform pg_temp.ok(exists (select 1 from cola_notificaciones where dedupe_key like 'sol:' || s.id || '%' and usuario_id = v_lab),
+                     'la solicitud de equipo adicional le llega también al laboratorista');
+  perform pg_temp.ok((select texto from cola_chat where dedupe_key = 'solicitud:' || s.id) like 'Nueva solicitud de equipo adicional para UNAL-03 (2.0 h)%'
+                     and (select texto from cola_chat where dedupe_key = 'solicitud:' || s.id) not like '%Dani%',
+                     'el chat dice qué se pide, sin datos personales');
+  perform pg_temp.falla(format($q$select solicitar_excepcion('UNAL-03', %L, %L, 'Docencia', null, 'Otra vez el mismo equipo')$q$, t0 + interval '1 hour', t0 + interval '3 hours'),
+                        'Ya pidió UNAL-03');
+  perform pg_temp.falla(format($q$select resolver_excepcion(%L, true)$q$, s.id), 'Solo el personal');
+
+  -- El laboratorista la aprueba: la reserva queda a nombre de la persona, marcada como adicional.
+  perform pg_temp.como('lab@unal.edu.co');
+  s := resolver_excepcion(s.id, true);
+  perform pg_temp.ok(s.estado = 'aprobada' and (select adicional and not excepcion and usuario_id = v_dani from reservas where id = s.reserva_id),
+                     'el personal aprueba el equipo adicional y la reserva queda marcada');
+  perform pg_temp.ok((registro(array['solicitudes'], 'UNAL-03', null, null, 'Solicitud de equipo adicional') ->> 'total')::int >= 1,
+                     'el Registro distingue la solicitud de equipo adicional');
+
+  -- Con dos reservas sigue sin poder reservar sola otra; una larga y adicional es solo de la administración.
+  perform pg_temp.como('dani@unal.edu.co');
+  perform pg_temp.falla(format($q$select crear_reserva('UNAL-04', %L, %L, 'Docencia')$q$, t0 + interval '5 hours', t0 + interval '6 hours'), 'Solo se permite una a la vez');
+  s := solicitar_excepcion('UNAL-04', t0, t0 + interval '200 hours', 'Docencia', null, 'Corrida larga en paralelo a la otra');
+  perform pg_temp.ok(s.larga and s.adicional, 'una solicitud puede ser larga y de equipo adicional');
+  perform pg_temp.como('lab@unal.edu.co');
+  perform pg_temp.falla(format($q$select resolver_excepcion(%L, false, 'No hay cupo')$q$, s.id), 'Solo un administrador');
+  perform pg_temp.como('admin@unal.edu.co');
+  s := resolver_excepcion(s.id, false, 'No hay cupo esa semana');
+  perform pg_temp.ok((select titulo from cola_notificaciones where dedupe_key like 'sol_rech:' || s.id || '%') = 'Solicitud de reserva larga y equipo adicional no aprobada',
+                     'el rechazo dice qué tipo de solicitud era');
+
+  -- Una sanción vigente impide pedir, y aprobar no la salta.
+  perform pg_temp.como('dani@unal.edu.co');
+  s := solicitar_excepcion('UNAL-04', t0 + interval '3 hours', t0 + interval '4 hours', 'Docencia', null, 'Necesito un tercer equipo un rato');
+  insert into inasistencias (reserva_id, usuario_id, equipo_codigo, inicio, numero, sancion_hasta)
+  values (r.id, v_dani, 'UNAL-02', now() - interval '1 day', 2, now() + interval '3 days');
+  perform pg_temp.falla(format($q$select solicitar_excepcion('UNAL-04', %L, %L, 'Docencia', null, 'Necesito otro equipo más')$q$, t0 + interval '8 hours', t0 + interval '9 hours'),
+                        'No puede enviar solicitudes');
+  perform pg_temp.como('lab@unal.edu.co');
+  perform pg_temp.falla(format($q$select resolver_excepcion(%L, true)$q$, s.id), 'sanción por inasistencias');
+  delete from inasistencias where reserva_id = r.id;
+  perform pg_temp.como('dani@unal.edu.co');
+  perform retirar_solicitud(s.id);
+
+  -- Llegada con dos equipos: sirve el código de la isla de cualquiera de los dos.
+  perform pg_temp.como('lab@unal.edu.co');
+  t02 := faro_vincular(faro_codigo_vinculo('UNAL-02') ->> 'codigo', 'PC-02', 'Windows 11', '0.8.4') ->> 'token';
+  t03 := faro_vincular(faro_codigo_vinculo('UNAL-03') ->> 'codigo', 'PC-03', 'Windows 11', '0.8.4') ->> 'token';
+  sec03 := faro_estado(t03, '{}') #>> '{qr,secreto}';
+  update reservas set inicio = now() - interval '2 minutes', fin = now() + interval '2 hours', llegada_en = null
+   where usuario_id = v_dani and estado = 'activa' and equipo_id in (e02, e03);
+  perform pg_temp.ok((select count(*) from reservas where usuario_id = v_dani and estado = 'activa' and inicio <= now()) = 2, 'dos reservas empezando a la vez');
+  perform pg_temp.como('dani@unal.edu.co');
+  delete from llegada_intentos where usuario_id = v_dani;
+  j := confirmar_llegada('000000');
+  if j ->> 'ok' = 'true' then j := confirmar_llegada('999999'); end if;
+  perform pg_temp.ok(j ->> 'ok' = 'false' and j ->> 'error' like '%UNAL-0_ ni de UNAL-0_%', 'el error nombra los dos equipos');
+  j := confirmar_llegada(_faro_codigo_numero(sec03, 'UNAL-03', v_vent));
+  perform pg_temp.ok(j ->> 'ok' = 'true' and j ->> 'equipo' = 'UNAL-03'
+                     and (select llegada_en from reservas where usuario_id = v_dani and equipo_id = e03 and estado = 'activa') is not null
+                     and (select llegada_en from reservas where usuario_id = v_dani and equipo_id = e02 and estado = 'activa') is null,
+                     'el código del segundo equipo confirma esa reserva y no la otra');
+  perform pg_temp.ok(mi_llegada_pendiente() ->> 'equipo' = 'UNAL-02', 'la app pasa a pedir la llegada del otro equipo');
+  perform pg_temp.como('lab@unal.edu.co');
+  perform faro_desvincular('UNAL-02');
+  perform faro_desvincular('UNAL-03');
+  update reservas set estado = 'cancelada' where usuario_id = v_dani and estado = 'activa';
 end $$;

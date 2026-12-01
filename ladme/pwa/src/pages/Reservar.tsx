@@ -113,6 +113,9 @@ export default function Reservar() {
 
   // Más de lo permitido: en vez de bloquear, se ofrece pedir una excepción.
   const esLarga = !admin && Number.isFinite(duracion) && duracion > lim.maxHoras
+  // Ya tiene el máximo de reservas a la vez: otro equipo se pide y lo aprueba el personal.
+  const esAdicional = tope.alcanzado
+  const esSolicitud = esLarga || esAdicional
   // El administrador puede superar el límite, pero debe confirmarlo explícitamente.
   const adminExcede = admin && Number.isFinite(duracion) && duracion > lim.maxHoras
   const [confirmaExceso, setConfirmaExceso] = useState(false)
@@ -174,12 +177,14 @@ export default function Reservar() {
       if (falta) return setError(falta)
     }
     const docenteFinal = conDocente ? docente.trim().replace(/\s+/g, ' ') : undefined
-    if (esLarga && justificacion.trim().length < 10) {
-      return setError('Explique por qué necesita más tiempo (mínimo 10 caracteres).')
+    if (esSolicitud && justificacion.trim().length < 10) {
+      return setError(
+        esLarga ? 'Explique por qué necesita más tiempo (mínimo 10 caracteres).' : 'Explique por qué necesita otro equipo (mínimo 10 caracteres).'
+      )
     }
     setEnviando(true)
     try {
-      if (esLarga) {
+      if (esSolicitud) {
         await solicitarExcepcion({
           equipo,
           inicio: aIso(inicio),
@@ -190,7 +195,7 @@ export default function Reservar() {
           docente: docenteFinal
         })
         if (docenteFinal) recordarDocente(actividad, docenteFinal)
-        toast.mostrar('Solicitud enviada. La administración le responderá por aquí y por correo.')
+        toast.mostrar(`Solicitud enviada. ${esLarga ? 'La administración' : 'El personal del laboratorio'} le responderá por aquí y por correo.`)
         navigate('/mis-reservas', { replace: true })
         return
       }
@@ -292,7 +297,6 @@ export default function Reservar() {
   const bloqueo =
     problema ??
     (ocupadoEnHorario ? `${equipo} está ocupado en ese horario` : null) ??
-    (tope.alcanzado ? 'Ya tiene una reserva vigente' : null) ??
     (lim.reservasPausadas && !esStaff(perfil) ? 'Las reservas están pausadas por unos minutos' : null) ??
     (sancion.hasta ? 'No puede reservar mientras dure la sanción' : null)
   const proximasEquipo = ocupEquipo.filter((o) => new Date(o.fin).getTime() > Date.now()).sort((x, y) => x.inicio.localeCompare(y.inicio)).slice(0, 6)
@@ -318,7 +322,7 @@ export default function Reservar() {
             <div className="alert__body">
               <strong>{tope.vigentes.length === 1 ? 'Ya tiene una reserva.' : `Ya tiene ${tope.vigentes.length} reservas.`}</strong>{' '}
               {lim.reservasALaVez === 1 ? 'Solo se permite una a la vez' : `El máximo es ${lim.reservasALaVez} a la vez`}: cuando termine, la libere o la
-              cancele, podrá hacer otra.
+              cancele, podrá hacer otra. Si necesita otro equipo al mismo tiempo, puede pedirlo aquí: el personal revisa la solicitud.
               <ul className="tope-lista">
                 {tope.vigentes.map((r) => (
                   <li key={r.id}>
@@ -449,18 +453,29 @@ export default function Reservar() {
           </div>
         )}
 
-        {esLarga && !problema && (
+        {esSolicitud && !problema && (
           <div className="alert info">
             <Icon nombre="info" />
             <div className="alert__body">
-              <strong>Esto supera las {lim.maxHoras} h.</strong> Se envía como solicitud: un administrador la aprueba o la rechaza, y el equipo no queda
+              <strong>
+                {esLarga && esAdicional
+                  ? `Supera las ${lim.maxHoras} h y sería un equipo adicional.`
+                  : esLarga
+                    ? `Esto supera las ${lim.maxHoras} h.`
+                    : 'Sería un equipo adicional.'}
+              </strong>{' '}
+              Se envía como solicitud: {esLarga ? 'un administrador' : 'el personal del laboratorio'} la aprueba o la rechaza, y el equipo no queda
               apartado mientras tanto.
               <div className="field" style={{ marginTop: 'var(--s3)' }}>
                 <label className="field__label" htmlFor="justificacion">
-                  ¿Por qué necesita más tiempo?
+                  {esLarga && esAdicional
+                    ? '¿Por qué necesita más tiempo y otro equipo?'
+                    : esLarga
+                      ? '¿Por qué necesita más tiempo?'
+                      : '¿Para qué necesita otro equipo al mismo tiempo?'}
                 </label>
                 <textarea id="justificacion" rows={3} maxLength={800} value={justificacion} onChange={(e) => setJustificacion(e.target.value)}
-                          placeholder="Ej. El entrenamiento del modelo tarda 12 días continuos." />
+                          placeholder={esLarga ? 'Ej. El entrenamiento del modelo tarda 12 días continuos.' : 'Ej. Corro dos simulaciones en paralelo para el trabajo de grado.'} />
               </div>
             </div>
           </div>
@@ -492,7 +507,7 @@ export default function Reservar() {
         </section>
 
         {/* Opciones */}
-        {!esLarga && (
+        {!esSolicitud && (
           <section className="reservar-bloque">
             <h2 className="reservar-bloque__t">Opciones</h2>
             {(() => {
@@ -610,12 +625,12 @@ export default function Reservar() {
               Elegir otro
             </button>
           ) : (
-            <button type="submit" className="btn lg" disabled={enviando || cargando || !!bloqueo || (adminExcede && !confirmaExceso)}>
+            <button type="submit" className="btn lg" disabled={enviando || cargando || tope.cargando || !!bloqueo || (adminExcede && !confirmaExceso)}>
               {enviando ? (
                 <>
                   <span className="spinner" aria-hidden="true" /> Enviando…
                 </>
-              ) : esLarga ? (
+              ) : esSolicitud ? (
                 'Enviar solicitud'
               ) : (
                 'Reservar'

@@ -365,3 +365,22 @@ Si la PWA se publica antes de ejecutar esta migración, nada se rompe: la ficha 
 - `desbloquear_con_qr(equipo, código, p_confirmar)`: el personal, sobre la reserva de otra persona, recibe primero `{confirmar: true, titular}`; al confirmar, desbloquea con `via = 'qr_personal'` y el titular recibe un aviso.
 - Avisos al titular (`cola_notificaciones`): `faro_suspendida` («bloquear ya»), `faro_desbloqueada` (lo desbloqueó otra persona: personal, clave temporal o de emergencia) y `faro_codigos` (Faro reporta el evento `codigos_fallidos` tras 3 códigos equivocados; uno cada 10 min).
 - Wrappers: `_faro_reanudar_0026`, `_faro_suspender_0026`, `_faro_evento_0026`, `_faro_accion_0026`, `_faro_estado_0026`.
+
+## Migración 0028 — Código del personal (Faro 0.8.2)
+
+`migrations/0028_faro_codigo_personal.sql`, después de 0027.
+
+- Código del personal: 8 dígitos por equipo que cambian cada 30 s (Administración → Faro). Desbloquea y quita suspensiones como la clave de emergencia, aunque no haya internet. Cada equipo recibe solo su propio secreto, y solo si Faro corre como servicio del sistema.
+- La clave de emergencia fija se puede desactivar (`faro_desactivar_clave`); para volver a tenerla se crea otra.
+
+## Migración 0029 — Solicitud de un equipo adicional
+
+`migrations/0029_equipo_adicional.sql`, después de 0028. Ejecutarla **antes** de publicar la PWA que la usa; la PWA anterior sigue funcionando con ella.
+
+- La regla sigue siendo una reserva a la vez. Quien ya tiene el máximo y necesita otro equipo al mismo tiempo lo pide desde «Reservar»: va por `solicitar_excepcion`, la misma de las reservas largas, y el servidor marca la solicitud como `larga` (supera la duración máxima), `adicional` (la persona ya llegó al máximo) o ambas.
+- Las de equipo adicional las aprueba o rechaza **todo el personal**; las largas (aunque también sean adicionales), solo la administración. Cada solicitud pide un equipo; no hay tope fijo.
+- La reserva aprobada queda con `reservas.adicional = true` (y `excepcion` solo si además era larga, que es lo que habilita las extensiones largas).
+- Un equipo adicional se pide con la misma anticipación que una reserva normal. No se puede pedir para un equipo fuera de servicio ni repetir la misma solicitud mientras espera respuesta.
+- Arreglo: con una sanción por inasistencias vigente no se puede enviar una solicitud, y aprobarla tampoco la salta (antes el personal la aprobaba sin ver la sanción).
+- `confirmar_llegada` acepta el código de cualquiera de las reservas que estén empezando: con dos equipos, sirve el de la isla del equipo donde está la persona.
+- El chat del personal, el aviso de rechazo y el Registro dicen qué tipo de solicitud es.
