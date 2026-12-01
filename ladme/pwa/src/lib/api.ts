@@ -182,6 +182,18 @@ export async function listarPoliticas(): Promise<Politica[]> {
     .filter((f) => Number.isFinite(f.valor))
 }
 
+/** Una política de texto (p. ej. las cuentas donde Faro pone el fondo). */
+export async function politicaTexto(clave: string): Promise<string | null> {
+  const { data, error } = await supabase.from('politicas').select('valor').eq('clave', clave).maybeSingle()
+  if (error) fail('No se pudo cargar la política', error)
+  return data && typeof data.valor === 'string' ? data.valor : null
+}
+
+export async function guardarPoliticaTexto(clave: string, valor: string): Promise<void> {
+  const { error } = await supabase.from('politicas').update({ valor }).eq('clave', clave)
+  if (error) fail('No se pudo guardar la política', error)
+}
+
 export async function guardarPolitica(clave: string, valor: number): Promise<void> {
   const { error } = await supabase.from('politicas').update({ valor }).eq('clave', clave)
   if (error) fail('No se pudo guardar la política', error)
@@ -727,6 +739,8 @@ export interface EquipoFaro {
   suspendido_hasta?: string | null
   /** Faro corre como servicio del sistema (0.8): acepta el código del personal. */
   servicio?: boolean
+  /** Avisos sonoros encendidos en este equipo (Faro 0.9). */
+  sonidos?: boolean
   usos_sin_reserva_7d: number
   canal: 'estable' | 'pruebas'
   cpu_pct: number | null
@@ -993,6 +1007,12 @@ export async function desbloquearConQr(equipo: string, codigo: string, confirmar
 export async function quitarAnuncioFaro(id: number): Promise<void> {
   const { error } = await supabase.rpc('faro_quitar_anuncio', { p_id: id })
   if (error) fail('No se pudo quitar el anuncio', error)
+}
+
+/** Enciende o apaga los avisos sonoros de Faro en unos equipos (null = todos). Faro 0.9. */
+export async function sonidosFaro(equipos: string[] | null, activo: boolean): Promise<void> {
+  const { error } = await supabase.rpc('faro_sonidos', { p_equipos: equipos, p_activo: activo })
+  if (error) fail('No se pudieron cambiar los sonidos', error)
 }
 
 export async function canalFaro(equipos: string[] | null, canal: 'estable' | 'pruebas'): Promise<void> {

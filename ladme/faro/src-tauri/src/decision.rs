@@ -44,6 +44,33 @@ pub struct Remoto {
     /// personal (8 dígitos que cambian cada 30 s; el personal los ve en la app).
     #[serde(default)]
     pub personal: Option<String>,
+    /// Desde la 0030 (Faro 0.9): volumen de los avisos sonoros, o nada si el equipo no debe sonar
+    /// (apagado en la sala o en el equipo, o una clase en curso).
+    #[serde(default)]
+    pub sonidos: Option<Sonidos>,
+    /// Desde la 0030: fondo de escritorio con el número del puesto, o nada si no se cambia.
+    #[serde(default)]
+    pub fondo: Option<Fondo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Sonidos {
+    /// De 1 a 100.
+    pub volumen: u8,
+    /// El titular silenció el equipo hasta que termine su reserva.
+    #[serde(default)]
+    pub silencio: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Fondo {
+    /// «matriz», «anillo», «cifra» o «claro».
+    pub estilo: String,
+    #[serde(default)]
+    pub qr: bool,
+    /// Cuentas del sistema (en minúsculas) donde se pone el fondo.
+    #[serde(default)]
+    pub cuentas: Vec<String>,
 }
 
 /// La pantalla se tapa sin cerrar programas hasta que la persona de la reserva (o el personal) la quite.
@@ -274,6 +301,15 @@ pub struct Vista {
     pub vuelvo: Option<DateTime<Utc>>,
     /// Por qué está suspendida: «bloqueo» (personal), «anuncio» o «titular» («Salir un rato»).
     pub motivo_suspension: Option<String>,
+    /// Volumen de los avisos sonoros (1 a 100), o nada si no debe sonar.
+    pub volumen: Option<u8>,
+    /// El titular silenció el equipo durante su reserva (la isla ofrece volver a encenderlos).
+    pub silenciado: bool,
+    /// Momento en que la pantalla se bloqueará si nada cambia (para avisar con un sonido un minuto antes).
+    pub bloqueo_en: Option<DateTime<Utc>>,
+    /// Anuncio vigente (su id), para sonar una sola vez por anuncio.
+    pub anuncio_id: Option<i64>,
+    pub fondo: Option<Fondo>,
 }
 
 /// «Windows Windows 11 Pro» → «Windows 11 Pro»: el tipo de sistema y la versión a veces traen la misma palabra.
@@ -335,6 +371,11 @@ pub fn decidir(e: &Entrada) -> Vista {
             con_codigo: false,
             vuelvo: None,
             motivo_suspension: None,
+            volumen: None,
+            silenciado: false,
+            bloqueo_en: None,
+            anuncio_id: None,
+            fondo: None,
         };
     };
 
@@ -376,7 +417,15 @@ pub fn decidir(e: &Entrada) -> Vista {
         con_codigo: false,
         vuelvo: None,
         motivo_suspension: None,
+        volumen: r.sonidos.as_ref().filter(|s| !s.silencio && s.volumen > 0).map(|s| s.volumen.min(100)),
+        silenciado: r.sonidos.as_ref().is_some_and(|s| s.silencio),
+        bloqueo_en: None,
+        anuncio_id: r.anuncio.as_ref().filter(|a| a.hasta > ahora).map(|a| a.id),
+        fondo: r.fondo.clone(),
     };
+    let gracia = Duration::minutes(r.politicas.gracia_min.max(0));
+    // La pantalla se bloquea en `cuando`, salvo que antes empiece otra ocupación (otra reserva o una clase).
+    let bloqueo_en = |cuando: DateTime<Utc>| Some(cuando).filter(|c| bloquea && !siguiente.is_some_and(|s| s <= *c));
 
     // La ocupación vigente según la copia (sin conexión, una reserva vale hasta su fin).
     let actual = r.actual.as_ref().filter(|o| o.inicio <= ahora && o.fin > ahora);
@@ -427,6 +476,7 @@ pub fn decidir(e: &Entrada) -> Vista {
                 }
             }
             v.cuenta_hasta = Some(hasta);
+            v.bloqueo_en = bloqueo_en(hasta);
             return v;
         }
     }
@@ -445,6 +495,7 @@ pub fn decidir(e: &Entrada) -> Vista {
             v.titular = c.titular.clone();
             v.mensaje = c.nota.clone();
             v.cuenta_hasta = Some(c.hasta);
+            v.bloqueo_en = bloqueo_en(c.hasta);
             return v;
         }
     }
@@ -486,6 +537,7 @@ pub fn decidir(e: &Entrada) -> Vista {
             v.cuenta_hasta = Some(o.fin);
             v.desde = Some(o.inicio);
             v.ruta_qr = ruta_ficha;
+            v.bloqueo_en = bloqueo_en(o.fin + gracia);
             if restante <= aviso {
                 v.estado = Estado::PorTerminar;
                 v.titulo = "Tu reserva está por terminar".into();
@@ -519,7 +571,6 @@ pub fn decidir(e: &Entrada) -> Vista {
                     }
                 }
             }
-            let gracia = Duration::minutes(r.politicas.gracia_min.max(0));
             if let Some(fin) = e.memoria.fin_reciente.filter(|f| *f <= ahora && ahora < *f + gracia) {
                 v.estado = Estado::Gracia;
                 v.titulo = "Tu reserva terminó".into();
@@ -529,6 +580,7 @@ pub fn decidir(e: &Entrada) -> Vista {
                     "Libera el equipo o reserva de nuevo si lo sigues usando.".into()
                 };
                 v.cuenta_hasta = Some(fin + gracia);
+                v.bloqueo_en = bloqueo_en(fin + gracia);
                 v.insistir = r.modo != Modo::Observar;
                 return v;
             }
@@ -608,6 +660,8 @@ mod pruebas {
             suspension: None,
             claves_temporales: vec![],
             personal: None,
+            sonidos: None,
+            fondo: None,
         }
     }
 
@@ -618,6 +672,48 @@ mod pruebas {
 
     fn ver(r: &Remoto, min: i64, inactivo: Option<u64>, m: &Memoria) -> Vista {
         decidir(&Entrada { remoto: Some(r), ahora: t(min), en_linea: true, inactivo_seg: inactivo, memoria: m })
+    }
+
+    #[test]
+    fn momento_del_bloqueo_para_el_aviso_sonoro() {
+        let m = Memoria::default();
+        // Con reserva: al fin más la gracia (3 min), salvo que siga otra ocupación o el modo no bloquee.
+        let mut r = remoto(Modo::Bloquear, Some(reserva(-30, 60)));
+        assert_eq!(ver(&r, 0, Some(1), &m).bloqueo_en, Some(t(63)));
+        r.siguiente = Some(Siguiente { tipo: "reserva".into(), inicio: t(62), fin: t(120) });
+        assert_eq!(ver(&r, 0, Some(1), &m).bloqueo_en, None);
+        assert_eq!(ver(&remoto(Modo::Avisar, Some(reserva(-30, 60))), 0, Some(1), &m).bloqueo_en, None);
+        // En la gracia: al terminarla.
+        let antes = remoto(Modo::Bloquear, Some(reserva(-30, 0)));
+        let despues = remoto(Modo::Bloquear, None);
+        let mut m2 = Memoria::default();
+        recordar(&mut m2, Some(&antes), Some(&despues), t(0));
+        assert_eq!(ver(&despues, 1, Some(1), &m2).bloqueo_en, Some(t(3)));
+        // Desbloqueado por el personal: al vencer el desbloqueo.
+        let mut d = remoto(Modo::Bloquear, None);
+        d.desbloqueo_hasta = Some(t(30));
+        assert_eq!(ver(&d, 0, None, &m).bloqueo_en, Some(t(30)));
+        // Ya bloqueado: nada que avisar.
+        assert_eq!(ver(&remoto(Modo::Bloquear, None), 0, None, &m).bloqueo_en, None);
+    }
+
+    #[test]
+    fn volumen_y_silencio_del_titular() {
+        let m = Memoria::default();
+        let mut r = remoto(Modo::Bloquear, Some(reserva(-30, 60)));
+        assert_eq!(ver(&r, 0, Some(1), &m).volumen, None);
+        r.sonidos = Some(Sonidos { volumen: 100, silencio: false });
+        let v = ver(&r, 0, Some(1), &m);
+        assert_eq!((v.volumen, v.silenciado), (Some(100), false));
+        r.sonidos = Some(Sonidos { volumen: 100, silencio: true });
+        let v = ver(&r, 0, Some(1), &m);
+        assert_eq!((v.volumen, v.silenciado), (None, true));
+        // Una copia guardada por un Faro anterior (sin sonidos ni fondo) se sigue leyendo.
+        let mut j = serde_json::to_value(remoto(Modo::Avisar, None)).unwrap();
+        j.as_object_mut().unwrap().remove("sonidos");
+        j.as_object_mut().unwrap().remove("fondo");
+        let leido: Remoto = serde_json::from_value(j).unwrap();
+        assert_eq!((leido.sonidos, leido.fondo), (None, None));
     }
 
     #[test]

@@ -690,6 +690,14 @@ fn doctor(s: &Salida, c: &Path, verbose: bool) -> i32 {
         None => v.push(chequeo(Marca::Aviso, "Does not start automatically at login", Some(if cfg!(windows) { "Open Faro once from the Start menu: it adds itself" } else { "Run instalar-linux.sh again" }))),
     }
 
+    // Windows: a group policy that fixes the wallpaper overrides the one with the station number (Faro 0.9).
+    #[cfg(windows)]
+    {
+        if crate::fondo::fondo_fijado_por_directiva() {
+            v.push(chequeo(Marca::Aviso, "A group policy sets the desktop wallpaper: Faro cannot show the station number", Some("Ask IT to remove the «Desktop Wallpaper» policy for this computer")));
+        }
+    }
+
     // Linux: graphics session and inventory tools.
     if cfg!(target_os = "linux") {
         match crate::diag::sesion_grafica().as_deref() {

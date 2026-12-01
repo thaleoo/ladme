@@ -384,3 +384,18 @@ Si la PWA se publica antes de ejecutar esta migración, nada se rompe: la ficha 
 - Arreglo: con una sanción por inasistencias vigente no se puede enviar una solicitud, y aprobarla tampoco la salta (antes el personal la aprobaba sin ver la sanción).
 - `confirmar_llegada` acepta el código de cualquiera de las reservas que estén empezando: con dos equipos, sirve el de la isla del equipo donde está la persona.
 - El chat del personal, el aviso de rechazo y el Registro dicen qué tipo de solicitud es.
+
+## Migración 0030 — Sonidos y fondo del puesto (Faro 0.9.0)
+
+`migrations/0030_faro_sonidos_fondo.sql`, después de 0029. Ejecutarla antes de publicar Faro 0.9.0 (los Faro
+anteriores ignoran los campos nuevos).
+
+- Políticas: `faro_sonidos_volumen` (100; 0 = sin sonido en la sala), `faro_fondo` (1 = matriz · 2 = anillo · 3 =
+  cifra · 4 = claro · 0 = no cambiar), `faro_fondo_qr` (1) y `faro_fondo_cuentas` (texto, «estudiantes»). Las tres
+  numéricas aparecen en Políticas; todas, en Administración → Faro → Sonidos y fondo.
+- `agentes.sonidos` y `faro_sonidos(equipos, activo)` (personal): silenciar equipos. Evento nuevo `sonidos`.
+- `faro_accion(..., 'silenciar', {silencio})`: el titular, con la llegada confirmada, silencia su equipo hasta que
+  termine la reserva (`agentes.silencio_reserva`).
+- `faro_estado` agrega `sonidos` {volumen, silencio} (nada si el equipo no debe sonar: sala en 0, equipo apagado o
+  clase en curso) y `fondo` {estilo, qr, cuentas}. `faro_panel` agrega `sonidos` por equipo.
+- Wrappers: `_faro_accion_0027`, `_faro_estado_0028`, `_faro_panel_0028`.

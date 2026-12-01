@@ -1485,3 +1485,72 @@ begin
   perform faro_desvincular('UNAL-03');
   update reservas set estado = 'cancelada' where usuario_id = v_dani and estado = 'activa';
 end $$;
+
+-- 0030: sonidos y fondo de Faro 0.9.0.
+do $$
+declare t text; j jsonb; r reservas; v_ana uuid; e05 uuid;
+begin
+  select id into v_ana from perfiles where correo = 'ana@unal.edu.co';
+  select id into e05 from equipos where codigo = 'UNAL-05';
+  update reservas set estado = 'cancelada' where equipo_id = e05 and estado = 'activa';
+  perform pg_temp.como('lab@unal.edu.co');
+  t := faro_vincular(faro_codigo_vinculo('UNAL-05') ->> 'codigo', 'PC-05', 'Windows 11', '0.9.0') ->> 'token';
+  perform set_config('request.jwt.claim.sub', '', false);
+
+  -- Por defecto suena al 100 % y el fondo es Matriz con QR en la cuenta «estudiantes».
+  j := faro_estado(t, '{}');
+  perform pg_temp.ok(j -> 'sonidos' = '{"volumen": 100, "silencio": false}'::jsonb, 'por defecto la isla suena al volumen de la sala');
+  perform pg_temp.ok(j -> 'fondo' = '{"estilo": "matriz", "qr": true, "cuentas": ["estudiantes"]}'::jsonb, 'por defecto el fondo es Matriz con QR en «estudiantes»');
+
+  -- Apagado en la sala, en el equipo o durante una clase: no suena.
+  update politicas set valor = '0' where clave = 'faro_sonidos_volumen';
+  perform pg_temp.ok(faro_estado(t, '{}') -> 'sonidos' is null, 'con volumen 0 la sala queda en silencio');
+  update politicas set valor = '40' where clave = 'faro_sonidos_volumen';
+  perform pg_temp.como('ana@unal.edu.co');
+  perform pg_temp.falla($q$select faro_sonidos(array['UNAL-05'], false)$q$, 'personal');
+  perform pg_temp.como('lab@unal.edu.co');
+  perform pg_temp.ok(faro_sonidos(array['UNAL-05'], false) = 1, 'el personal silencia un equipo');
+  perform pg_temp.ok((select x ->> 'sonidos' from jsonb_array_elements(faro_panel() -> 'equipos') x where x ->> 'codigo' = 'UNAL-05') = 'false',
+                     'el panel muestra el equipo silenciado');
+  perform set_config('request.jwt.claim.sub', '', false);
+  perform pg_temp.ok(faro_estado(t, '{}') -> 'sonidos' is null, 'un equipo silenciado no suena');
+  perform pg_temp.como('lab@unal.edu.co');
+  perform faro_sonidos(null, true);
+  perform set_config('request.jwt.claim.sub', '', false);
+  perform pg_temp.ok((faro_estado(t, '{}') #>> '{sonidos,volumen}')::int = 40, 'al encenderlo vuelve con el volumen de la sala');
+
+  -- El titular silencia su equipo hasta que termine la reserva (con la llegada confirmada).
+  insert into reservas (equipo_id, usuario_id, inicio, fin, actividad) values (e05, v_ana, now() - interval '5 minutes', now() + interval '1 hour', 'Docencia')
+  returning * into r;
+  perform pg_temp.falla(format($q$select faro_accion(%L, 'silenciar', '{"silencio": true}')$q$, t), 'confirme su asistencia');
+  update reservas set llegada_en = now() where id = r.id;
+  j := faro_accion(t, 'silenciar', '{"silencio": true}');
+  perform pg_temp.ok(j ->> 'texto' like 'Sonidos apagados%' and (faro_estado(t, '{}') #>> '{sonidos,silencio}')::boolean,
+                     'el titular silencia su equipo desde la isla');
+  perform faro_accion(t, 'silenciar', '{"silencio": false}');
+  perform pg_temp.ok(not (faro_estado(t, '{}') #>> '{sonidos,silencio}')::boolean, 'y lo vuelve a encender');
+  perform faro_accion(t, 'silenciar', '{"silencio": true}');
+  update reservas set estado = 'cancelada' where id = r.id;
+  insert into reservas (equipo_id, usuario_id, inicio, fin, actividad) values (e05, v_ana, now() - interval '1 minute', now() + interval '1 hour', 'Docencia')
+  returning * into r;
+  perform pg_temp.ok(not (faro_estado(t, '{}') #>> '{sonidos,silencio}')::boolean, 'el silencio termina con la reserva');
+  update reservas set estado = 'cancelada' where id = r.id;
+
+  -- El fondo se apaga o cambia de estilo con las políticas.
+  update politicas set valor = '3' where clave = 'faro_fondo';
+  update politicas set valor = '0' where clave = 'faro_fondo_qr';
+  update politicas set valor = '" Estudiantes , Invitado ,"' where clave = 'faro_fondo_cuentas';
+  perform pg_temp.ok(faro_estado(t, '{}') -> 'fondo' = '{"estilo": "cifra", "qr": false, "cuentas": ["estudiantes", "invitado"]}'::jsonb,
+                     'estilo, QR y cuentas salen de las políticas');
+  update politicas set valor = '0' where clave = 'faro_fondo';
+  perform pg_temp.ok(faro_estado(t, '{}') -> 'fondo' is null, 'con faro_fondo en 0 no se cambia el fondo');
+  update politicas set valor = '1' where clave = 'faro_fondo';
+  update politicas set valor = '1' where clave = 'faro_fondo_qr';
+  update politicas set valor = '"estudiantes"' where clave = 'faro_fondo_cuentas';
+  update politicas set valor = '100' where clave = 'faro_sonidos_volumen';
+
+  -- Las demás acciones de la isla siguen igual.
+  perform pg_temp.falla(format($q$select faro_accion(%L, 'liberar', '{}')$q$, t), 'reserva');
+  perform pg_temp.como('lab@unal.edu.co');
+  perform faro_desvincular('UNAL-05');
+end $$;

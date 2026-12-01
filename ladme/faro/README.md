@@ -37,6 +37,35 @@ celular a la tarjeta NFC** de la base del monitor (política `faro_nfc`). Los en
 En los últimos minutos de la reserva la isla muestra **«Antes de irte»** (guardar el trabajo, cerrar las cuentas
 personales, liberar). Si Faro pierde la conexión o el reloj del PC está desfasado, lo explica en la isla.
 
+### Sonidos y fondo del puesto (Faro 0.9)
+
+**Sonidos.** La isla avisa con un sonido corto (timbre «campana», generado en la isla, sin archivos):
+
+| Aviso | Cuándo |
+| --- | --- |
+| Llegada confirmada | Al confirmar la llegada con el código o el QR de la isla. |
+| Faltan 5 minutos | Cinco minutos antes del fin de la reserva. |
+| Anuncio | Cuando llega un anuncio del personal (una vez por anuncio). |
+| Se bloquea en 1 minuto | Un minuto antes de que la pantalla se bloquee (fin de la reserva, gracia, desbloqueo o uso compartido que vence). |
+
+- El volumen es la política `faro_sonidos_volumen` (0 a 100; 0 = la sala en silencio). Cada equipo se puede
+  silenciar en Administración → Faro, y durante una clase no suena nada.
+- Quien tiene la reserva (con la llegada confirmada) silencia su equipo desde la isla hasta que la reserva
+  termine.
+- En pantalla completa, en modo presentación o con las notificaciones apagadas (Windows) o «No molestar»
+  (GNOME) solo suena el aviso de bloqueo. Faro solo le pregunta al sistema; no mira ventanas.
+- Si Faro arranca cuando un aviso ya pasó (por ejemplo, faltan 3 minutos), ese aviso no suena.
+
+**Fondo.** En las cuentas de `faro_fondo_cuentas` (por defecto «estudiantes»), la isla dibuja un fondo con el
+número del equipo y, si `faro_fondo_qr` está en 1, un QR a su ficha (reservar o reportar una falla). El estilo es
+`faro_fondo` (1 = matriz, 2 = anillo, 3 = cifra, 4 = claro; 0 = no cambiar el fondo). Se pone en cada inicio de
+sesión, así que si alguien lo cambia vuelve en la siguiente. La imagen queda en `%LOCALAPPDATA%\LADME Faro` o
+`~/.local/share/ladme-faro`.
+- Windows: con `SystemParametersInfo` y el ajuste «Rellenar». Si una directiva de grupo fija el fondo, Windows
+  la respeta: `faro doctor` lo avisa.
+- Linux: GNOME (y escritorios con sus ajustes) con `gsettings`, incluido el tema oscuro; KDE con
+  `plasma-apply-wallpaperimage`. En otros escritorios queda anotado en `faro logs`.
+
 ### Línea de comandos `faro`
 
 El mismo Faro responde en una terminal. Al arrancar deja el comando disponible sin permisos de administrador:

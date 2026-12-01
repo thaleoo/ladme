@@ -271,7 +271,7 @@ pub fn nombre_sistema() -> Option<String> {
 }
 
 /// Cuenta del sistema en la que corre Faro (p. ej. «estudiantes»): dice qué perfil está en uso.
-fn cuenta() -> Option<String> {
+pub(crate) fn cuenta() -> Option<String> {
     std::env::var("USERNAME").or_else(|_| std::env::var("USER")).ok().map(|c| c.trim().to_string()).filter(|c| !c.is_empty())
 }
 

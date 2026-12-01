@@ -1,4 +1,6 @@
 import { invocar, escuchar, fijarDesfase, cuenta, progreso, textoHora, textoReloj, esc, ICONOS, DIBUJO_NFC, LOGO } from './comun.js';
+import { avisoPendiente, sonar } from './sonidos.js';
+import { revisarFondo } from './fondo.js';
 
 // ------------------------------------------------------------------ estado
 const isla = document.getElementById('isla');
@@ -48,6 +50,7 @@ const ACCIONES = {
   reportar: { texto: 'Reportar falla', icono: ICONOS.falla },
   ayuda:    { texto: 'Pedir ayuda', icono: ICONOS.ayuda },
   salir:    { texto: 'Salir un rato', icono: ICONOS.candado },
+  sonido:   { texto: 'Silenciar este equipo', icono: ICONOS.sonido },
 };
 // Tipos de falla que se reportan con un toque (el equipo está encendido: «No enciende» no aplica).
 const CATEGORIAS = ['Lento o se congela', 'Software', 'Pantalla o periféricos', 'Red o internet', 'Otro'];
@@ -68,7 +71,9 @@ const urgente = (v = vista()) => !!v.insistir || ['por_terminar', 'gracia', 'lib
 function accionesDe(estado, v = vista()) {
   if (estado === 'reservado' || estado === 'por_terminar') {
     // Liberar y salir un rato piden la llegada confirmada (lo exige el servidor).
-    return v.llegada_pendiente ? ['llegada', 'extender', 'reportar', 'ayuda'] : ['extender', 'salir', 'liberar', 'reportar', 'ayuda'];
+    if (v.llegada_pendiente) return ['llegada', 'extender', 'reportar', 'ayuda'];
+    // Silenciar (o volver a encender) los sonidos durante la reserva, si el equipo suena.
+    return ['extender', 'salir', 'liberar', 'reportar', 'ayuda', ...(v.volumen || v.silenciado ? ['sonido'] : [])];
   }
   if (estado === 'libre' || estado === 'libre_en_uso' || estado === 'gracia' || estado === 'compartido') return ['reservar', 'reportar', 'ayuda'];
   return ['reportar', 'ayuda'];
@@ -298,7 +303,10 @@ function htmlAbierta(v) {
       ${v.estado === 'por_terminar' ? `<div class="tarjeta-aviso"><p><b>Antes de irte</b>Guarda tu trabajo, cierra tu correo y tus cuentas, y libera el equipo si ya terminaste.</p></div>` : ''}
       <div class="barra-acciones">
         ${primera ? `<button class="boton grande principal" data-accion="${primera}">${ACCIONES[primera].icono} ${ACCIONES[primera].texto === 'Reservar este equipo' ? 'Reservar' : ACCIONES[primera].texto}</button>` : ''}
-        ${resto.map((k) => `<button class="redondo" data-accion="${k}" aria-label="${ACCIONES[k].texto}" title="${ACCIONES[k].texto}">${ACCIONES[k].icono}</button>`).join('')}
+        ${resto.map((k) => k === 'sonido'
+          ? `<button class="redondo" data-hacer="silenciar" data-silencio="${!v.silenciado}" aria-label="${v.silenciado ? 'Activar los sonidos' : ACCIONES.sonido.texto}"
+               title="${v.silenciado ? 'Activar los sonidos' : ACCIONES.sonido.texto}">${v.silenciado ? ICONOS.silencio : ICONOS.sonido}</button>`
+          : `<button class="redondo" data-accion="${k}" aria-label="${ACCIONES[k].texto}" title="${ACCIONES[k].texto}">${ACCIONES[k].icono}</button>`).join('')}
       </div>`;
   }
   return `<div class="abierta">
@@ -449,12 +457,28 @@ async function alRecibir(p) {
   insistiaAntes = !!v.insistir;
   estadoAntes = v.estado;
   dibujar();
+  revisarSonido();
+  revisarFondo(v);
+}
+
+// ------------------------------------------------------------------ sonidos
+let ultimoSonido = 0;
+/** Suena el aviso que toque. En pantalla completa o con «No molestar» solo suena el del bloqueo. */
+async function revisarSonido() {
+  const v = paquete?.vista;
+  const aviso = avisoPendiente(v);
+  if (!aviso || !v.volumen || Date.now() - ultimoSonido < 2000) return;
+  if (aviso !== 'bloqueo' && (completa || (await invocar('sistema_callado').catch(() => false)))) return;
+  ultimoSonido = Date.now();
+  sonar(aviso, v.volumen);
 }
 
 // Lo que cambia cada segundo se actualiza sin volver a dibujar.
 setInterval(() => {
   const v = paquete?.vista;
   if (!v) return;
+  revisarSonido();
+  revisarFondo(v);
   for (const el of isla.querySelectorAll('[data-vivo="valor"]')) el.textContent = valorCorto(v);
   for (const el of isla.querySelectorAll('[data-vivo="grande"]')) if (v.cuenta_hasta) el.textContent = cuenta(v.cuenta_hasta);
   for (const el of isla.querySelectorAll('[data-vivo="corto"]')) if (v.cuenta_hasta) el.textContent = cuentaCorta(v.cuenta_hasta);
@@ -555,6 +579,7 @@ isla.addEventListener('click', async (e) => {
         minutos: d.minutos ? Number(d.minutos) : null,
         mensaje: d.hacer === 'salir' && salir.proceso ? salir.mensaje : null,
         vuelvoMin: d.hacer === 'salir' && salir.vuelvo ? salir.vuelvo : null,
+        silencio: d.hacer === 'silenciar' ? d.silencio === 'true' : null,
       });
       resultado = { ok: true, texto };
     } catch (err) {

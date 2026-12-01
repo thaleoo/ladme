@@ -381,3 +381,37 @@ pub fn pantalla_completa() -> bool {
 pub fn pantalla_completa() -> bool {
     false
 }
+
+// ------------------------------------------------------------------ no molestar
+
+/// ¿La persona pidió silencio al sistema? Windows: las notificaciones apagadas. GNOME: «No molestar».
+/// La pantalla completa la informa `faro://pantalla-completa`. Solo pregunta al sistema; no mira ventanas.
+#[tauri::command]
+pub async fn sistema_callado() -> bool {
+    tauri::async_runtime::spawn_blocking(no_molestar).await.unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn no_molestar() -> bool {
+    use winreg::enums::HKEY_CURRENT_USER;
+    winreg::RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings")
+        .and_then(|k| k.get_value::<u32, _>("NOC_GLOBAL_SETTING_TOASTS_ENABLED"))
+        .map(|v| v == 0)
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn no_molestar() -> bool {
+    std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.notifications", "show-banners"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "false")
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn no_molestar() -> bool {
+    false
+}

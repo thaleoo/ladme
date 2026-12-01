@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   anunciarFaro, canalFaro, codigoVinculoFaro, desbloquearFaro, desvincularFaro, empezarClaseFaro, generarClaveFaro, modoFaro, ordenFaro, textoOrden,
   panelFaro, quitarAnuncioFaro, terminarClaseFaro, suspenderFaro, reanudarFaro, claveTemporalFaro, type OrdenFaro,
-  codigosPersonalFaro, desactivarClaveFaro, type CodigosPersonalFaro,
+  codigosPersonalFaro, desactivarClaveFaro, sonidosFaro, type CodigosPersonalFaro,
   type EquipoFaro, type ModoFaro, type PanelFaro
 } from '../../lib/api'
 import { esAdmin, useAuth } from '../../context/AuthContext'
@@ -13,6 +13,7 @@ import Icon from '../../components/Icon'
 import Modal from '../../components/Modal'
 import { useToast } from '../../components/Toast'
 import FaroUso from './FaroUso'
+import FaroSonidosFondo from './FaroSonidosFondo'
 
 const MODOS: Array<{ id: ModoFaro; texto: string; ayuda: string }> = [
   { id: 'observar', texto: 'Observar', ayuda: 'Solo muestra la isla y registra el uso sin reserva.' },
@@ -35,7 +36,8 @@ const EVENTOS: Record<string, string> = {
   suspension: 'Pantalla suspendida',
   reanudado: 'Suspensión quitada',
   accion: 'Acción desde la isla',
-  codigos_fallidos: 'Códigos equivocados en la pantalla'
+  codigos_fallidos: 'Códigos equivocados en la pantalla',
+  sonidos: 'Sonidos del equipo'
 }
 
 const VIA: Record<string, string> = { codigo: 'con el código de la reserva', qr: 'con el QR', qr_personal: 'con el QR, como personal', clave_temporal: 'con una clave temporal', emergencia: 'con la clave de emergencia', codigo_personal: 'con el código del personal', panel: 'desde el panel' }
@@ -407,7 +409,8 @@ export default function Faro() {
                     )}
                   </div>
                   <DetalleEquipo e={e} admin={admin} ocupado={ocupado} orden={orden}
-                    canal={(cn) => void hacer(() => canalFaro([e.codigo], cn), `${e.codigo} en el canal ${cn}.`)} />
+                    canal={(cn) => void hacer(() => canalFaro([e.codigo], cn), `${e.codigo} en el canal ${cn}.`)}
+                    sonidos={(a) => void hacer(() => sonidosFaro([e.codigo], a), `${e.codigo}: sonidos ${a ? 'encendidos' : 'apagados'}.`)} />
                   <button className="btn ghost sm" type="button" disabled={ocupado} style={{ justifySelf: 'start' }}
                           onClick={() => setConfirmar({
                             titulo: `Desvincular ${e.codigo}`,
@@ -428,6 +431,8 @@ export default function Faro() {
         <FaroUso />
       </details>
 
+      <FaroSonidosFondo admin={admin} silenciados={vinculados.filter((e) => e.sonidos === false).map((e) => e.codigo)} alCambiar={() => void cargar()} />
+
       <section className="card tight">
         <strong>Actividad reciente</strong>
         {panel.eventos.length === 0 ? (
@@ -438,6 +443,8 @@ export default function Faro() {
               <li key={ev.id}>
                 <strong>{ev.equipo}</strong> · {EVENTOS[ev.tipo] ?? ev.tipo}
                 {ev.tipo === 'modo' && typeof ev.detalle.modo === 'string' ? ` → ${ev.detalle.modo}` : ''}
+                {ev.tipo === 'sonidos' ? (ev.detalle.activo ? ' encendidos' : ' apagados') : ''}
+                {ev.tipo === 'accion' && ev.detalle.accion === 'silenciar' ? (ev.detalle.silencio ? ': su titular lo silenció' : ': su titular activó los sonidos') : ''}
                 {ev.tipo === 'reanudado' && typeof ev.detalle.via === 'string' ? ` ${VIA[ev.detalle.via] ?? ''}` : ''}
                 {ev.tipo === 'suspension' && ev.detalle.motivo === 'titular' ? ' por su titular («Salir un rato»)' : ''}
                 {ev.actor ? ` · ${ev.actor}` : ''}
@@ -712,12 +719,13 @@ export default function Faro() {
 }
 
 /** Inventario que informa Faro, canal de actualizaciones y órdenes remotas de un equipo. */
-function DetalleEquipo({ e, admin, ocupado, orden, canal }: {
+function DetalleEquipo({ e, admin, ocupado, orden, canal, sonidos }: {
   e: EquipoFaro
   admin: boolean
   ocupado: boolean
   orden: (equipos: string[] | null, o: OrdenFaro) => void
   canal: (c: 'estable' | 'pruebas') => void
+  sonidos: (activo: boolean) => void
 }) {
   const inv = e.inventario
   const libre = inv?.disco_gb && inv.disco_libre_gb !== undefined ? Math.round((inv.disco_libre_gb / inv.disco_gb) * 100) : null
@@ -757,6 +765,13 @@ function DetalleEquipo({ e, admin, ocupado, orden, canal }: {
         {(['estable', 'pruebas'] as const).map((c) => (
           <button key={c} type="button" className="chip" aria-pressed={e.canal === c} disabled={ocupado} onClick={() => e.canal !== c && canal(c)}>
             {c === 'estable' ? 'Estable' : 'Pruebas'}
+          </button>
+        ))}
+        <span className="small muted" style={{ marginLeft: 'var(--s2)' }}>Sonidos:</span>
+        {[true, false].map((a) => (
+          <button key={String(a)} type="button" className="chip" aria-pressed={(e.sonidos ?? true) === a} disabled={ocupado}
+                  onClick={() => (e.sonidos ?? true) !== a && sonidos(a)}>
+            {a ? 'Encendidos' : 'Apagados'}
           </button>
         ))}
       </div>

@@ -11,6 +11,7 @@ mod cli;
 mod config;
 mod decision;
 mod diag;
+mod fondo;
 mod inactividad;
 mod inventario;
 mod isla;
@@ -1024,13 +1025,19 @@ async fn accion_isla(
     minutos: Option<u32>,
     mensaje: Option<String>,
     vuelvo_min: Option<u32>,
+    silencio: Option<bool>,
 ) -> Result<Value, String> {
-    pedir(&app, "accion_isla", json!({ "accion": accion, "categoria": categoria, "minutos": minutos, "mensaje": mensaje, "vuelvo_min": vuelvo_min })).await
+    pedir(
+        &app,
+        "accion_isla",
+        json!({ "accion": accion, "categoria": categoria, "minutos": minutos, "mensaje": mensaje, "vuelvo_min": vuelvo_min, "silencio": silencio }),
+    )
+    .await
 }
 
 async fn c_accion_isla(estado: &Compartido, a: &Value) -> Result<String, String> {
     let accion = a["accion"].as_str().unwrap_or("").to_string();
-    if !["extender", "liberar", "reportar", "ayuda", "salir"].contains(&accion.as_str()) {
+    if !["extender", "liberar", "reportar", "ayuda", "salir", "silenciar"].contains(&accion.as_str()) {
         return Err("Acción no válida.".into());
     }
     let (cfg, token, en_linea, sin_red, desfase) = {
@@ -1046,6 +1053,9 @@ async fn c_accion_isla(estado: &Compartido, a: &Value) -> Result<String, String>
     if accion == "salir" {
         datos["mensaje"] = json!(a["mensaje"].as_str().map(|m| m.trim().chars().take(120).collect::<String>()).filter(|m| !m.is_empty()));
         datos["vuelvo_min"] = a["vuelvo_min"].clone();
+    }
+    if accion == "silenciar" {
+        datos["silencio"] = json!(a["silencio"].as_bool().unwrap_or(true));
     }
     if accion == "reportar" {
         datos["categoria"] = json!(a["categoria"].as_str().unwrap_or_default());
@@ -1308,6 +1318,9 @@ pub fn run() {
             isla::isla_repintar,
             isla::isla_arrastre,
             isla::isla_posicion,
+            isla::sistema_callado,
+            fondo::fondo_cuenta,
+            fondo::fondo_aplicar,
             actualizar_ya
         ])
         .build(tauri::generate_context!())
